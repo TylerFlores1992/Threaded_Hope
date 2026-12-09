@@ -39,6 +39,14 @@ is worse than none.
   `noAutoLink()` should stop iOS Mail and Gmail turning the Zelle number into a
   tel: link, but that is client behaviour and only a real inbox proves it. Worth
   one test send to a phone.
+- **The 4x6 label format has never been bought against live Shippo.**
+  `buyLabel` asks for `label_file_type: "PDF_4x6"` (see "Buy label" below), but
+  no real transaction has exercised it — the dev container has no
+  `SHIPPO_API_KEY` and `docs.goshippo.com` is outside its network policy, so the
+  value comes from Shippo's documented enum rather than a verified call. The
+  first real purchase is the proof. If `PDF_4x6` were wrong the fallback should
+  still return a printable letter label and the `buyError` banner would show
+  Shippo's message — check the first label that comes off the printer.
 - **The Zelle QR has not been scanned on a phone.** It's built to Zelle's
   documented `enroll.zellepay.com/qr-codes?data=` shape and decodes back to the
   right payload, but that's not the same as a bank app accepting it. The phone
@@ -383,12 +391,17 @@ seed + fallback — see below.
   triggers `window.print()`. **Buy label** (`/admin/orders/[id]/label`) uses
   Shippo: `lib/shipping.ts` is a dependency-free REST client (`createShipment` →
   live rates, `buyLabel` → PDF label + tracking), all gated on `SHIPPO_API_KEY`.
-  `buyLabel` asks for `label_file_type: "PDF_4x6"`, **not** plain `PDF`: Shippo's
-  plain `PDF` is an 8.5x11 sheet with the label rotated into a corner, so a
-  thermal label printer fits the whole letter page onto 4x6 stock and the label
-  prints postage-stamp sized. It falls back to plain `PDF` only when the
-  transaction fails complaining about the file type (the failed attempt buys
-  nothing, so the retry can't double-charge).
+  **Labels are bought as `label_file_type: "PDF_4x6"`, never plain `PDF`.**
+  Shippo's plain `PDF` is an 8.5x11 sheet with the 4x6 label rotated into one
+  corner; a thermal label printer then fits that whole letter page onto the 4x6
+  stock and the label prints postage-stamp sized. This was the shop's original
+  symptom — PirateShip printed the same shipment correctly because it asks for a
+  4x6 page. A carrier that can't produce 4x6 fails the transaction rather than
+  quietly downgrading, so `buyLabel` retries once with plain `PDF` **only** when
+  the failure message mentions the file type; the failed attempt buys nothing,
+  so the retry can't double-charge, and any other failure (bad address, no
+  funds) surfaces its own message with no second call. Labels bought before this
+  change keep the letter-sized PDF Shippo already generated for them.
   The page is a stateless two-step — a GET parcel form puts dims in the query,
   the page fetches rates, and each rate's Buy is a server action
   (`purchaseLabel`) that persists `labelUrl`/`trackingNumber`/`carrier`. Parcel

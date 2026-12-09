@@ -600,6 +600,14 @@ Notes / gotchas learned in practice:
 - **Test the flow before real orders exist:** while a `shippo_test_*` token is
   set, the Orders page shows a **"Create sample order"** button that inserts a
   realistic order to exercise labels + slips. It disappears on the live token.
+- **Labels come out 4x6**, the standard thermal label size, so they fill the
+  stock with no scaling. In the print dialog set the paper/media size to **4x6**
+  and the scale to **100% / "Actual size"**. A 4x6 label sent to letter-sized
+  paper still prints, just with a wide margin — set the media size, not the
+  scaling, to fix that. (Any label bought before **December 2026** is an 8.5x11
+  sheet with the 4x6 label rotated into one corner. Shippo generated those files
+  and they can't be re-sized, so print those on letter paper and trim; buying a
+  replacement would cost the postage again.)
 
 ## Deploy to production
 
