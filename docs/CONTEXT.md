@@ -383,6 +383,12 @@ seed + fallback — see below.
   triggers `window.print()`. **Buy label** (`/admin/orders/[id]/label`) uses
   Shippo: `lib/shipping.ts` is a dependency-free REST client (`createShipment` →
   live rates, `buyLabel` → PDF label + tracking), all gated on `SHIPPO_API_KEY`.
+  `buyLabel` asks for `label_file_type: "PDF_4x6"`, **not** plain `PDF`: Shippo's
+  plain `PDF` is an 8.5x11 sheet with the label rotated into a corner, so a
+  thermal label printer fits the whole letter page onto 4x6 stock and the label
+  prints postage-stamp sized. It falls back to plain `PDF` only when the
+  transaction fails complaining about the file type (the failed attempt buys
+  nothing, so the retry can't double-charge).
   The page is a stateless two-step — a GET parcel form puts dims in the query,
   the page fetches rates, and each rate's Buy is a server action
   (`purchaseLabel`) that persists `labelUrl`/`trackingNumber`/`carrier`. Parcel

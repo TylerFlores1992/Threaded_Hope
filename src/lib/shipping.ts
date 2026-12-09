@@ -142,21 +142,25 @@ export async function createShipment(
   return { rates, messages };
 }
 
-/**
- * Purchase the given rate and return the printable label. label_file_type PDF
- * so it prints cleanly on a normal printer.
- */
-export async function buyLabel(rateObjectId: string): Promise<{
-  labelUrl: string;
-  trackingNumber: string;
-  carrier: string;
-}> {
+type TransactionResult = {
+  status?: string;
+  label_url?: string;
+  tracking_number?: string;
+  messages?: { text?: string }[];
+  rate?: { provider?: string };
+};
+
+/** POST one transaction and return Shippo's parsed response. */
+async function createTransaction(
+  rateObjectId: string,
+  labelFileType: string,
+): Promise<TransactionResult> {
   const res = await fetch(`${API}/transactions/`, {
     method: "POST",
     headers: authHeaders(),
     body: JSON.stringify({
       rate: rateObjectId,
-      label_file_type: "PDF",
+      label_file_type: labelFileType,
       async: false,
     }),
     cache: "no-store",
@@ -165,19 +169,51 @@ export async function buyLabel(rateObjectId: string): Promise<{
     const text = await res.text();
     throw new Error(`Shippo error (${res.status}): ${text.slice(0, 500)}`);
   }
-  const data = (await res.json()) as {
-    status?: string;
-    label_url?: string;
-    tracking_number?: string;
-    messages?: { text?: string }[];
-    rate?: { provider?: string };
-  };
+  return (await res.json()) as TransactionResult;
+}
+
+function transactionError(data: TransactionResult): string {
+  return (
+    (data.messages ?? []).map((m) => m.text).filter(Boolean).join("; ") ||
+    "Label purchase failed."
+  );
+}
+
+/**
+ * Purchase the given rate and return the printable label.
+ *
+ * `PDF_4x6` — NOT plain `PDF`. Shippo's plain `PDF` is an 8.5x11 letter sheet
+ * with the 4x6 label rotated into one corner; a thermal label printer then
+ * fits that whole letter page onto the 4x6 stock and the label comes out
+ * postage-stamp sized. `PDF_4x6` is a 4x6 page that fills the stock, which is
+ * what PirateShip and the carriers' own tools hand you.
+ *
+ * A carrier that can't produce 4x6 fails the transaction rather than silently
+ * downgrading, so fall back to plain letter once in that case — a letter
+ * label that still prints beats no label at all. The fallback only runs when
+ * the first attempt produced no label, so it can never buy (or be charged
+ * for) twice.
+ */
+export async function buyLabel(rateObjectId: string): Promise<{
+  labelUrl: string;
+  trackingNumber: string;
+  carrier: string;
+}> {
+  let data = await createTransaction(rateObjectId, "PDF_4x6");
+
   if (data.status !== "SUCCESS" || !data.label_url) {
-    const msg =
-      (data.messages ?? []).map((m) => m.text).filter(Boolean).join("; ") ||
-      "Label purchase failed.";
-    throw new Error(msg);
+    const firstError = transactionError(data);
+    // Only retry when the complaint is about the label format itself. Any
+    // other failure (bad address, no funds) would fail identically and the
+    // first message is the useful one.
+    if (/label_file_type|file type|file_type|format/i.test(firstError)) {
+      data = await createTransaction(rateObjectId, "PDF");
+    }
+    if (data.status !== "SUCCESS" || !data.label_url) {
+      throw new Error(firstError);
+    }
   }
+
   return {
     labelUrl: data.label_url,
     trackingNumber: data.tracking_number ?? "",
