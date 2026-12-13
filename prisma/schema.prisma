@@ -159,6 +159,17 @@ model Order {
   labelUrl         String?
   trackingNumber   String?
   carrier          String?
+  /// Shippo's transaction id for the bought label. Stored because a refund is
+  /// requested against the transaction, not the tracking number — without it a
+  /// label can only be cancelled from Shippo's own dashboard.
+  labelTxId        String?
+  /// Set when a refund has been requested for the label above, with Shippo's
+  /// refund id and its last known status (QUEUED | PENDING | SUCCESS | ERROR).
+  /// The label fields are left alone: a refund can still be rejected days
+  /// later if the carrier scanned the parcel, and then the label is live again.
+  labelVoidedAt     DateTime?
+  labelRefundId     String?
+  labelRefundStatus String?
   fulfillmentStatus String  @default("unfulfilled") // unfulfilled | shipped | delivered
   shippedAt        DateTime?
   deliveredAt      DateTime?

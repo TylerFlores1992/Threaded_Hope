@@ -415,6 +415,28 @@ seed + fallback — see below.
   sample order"** / **"Create sample gift order"** buttons (shown when the token
   is `shippo_test_*`, via `isShippoTestMode()`) insert realistic orders to
   exercise the flow before real orders exist; they auto-hide on the live token.
+- **Cancelling a label (refund).** A bought label can be sent back for a refund
+  from the same page — the parcel never went out because the customer came to
+  collect it, or the wrong service got picked. Shippo refunds a *transaction*,
+  not a tracking number, so `purchaseLabel` now stores `labelTxId`; labels
+  bought before that field existed are still refundable via
+  `findTransactionIdByTracking`, which walks the recent transaction pages and
+  matches locally (Shippo has no tracking-number filter), and gives up rather
+  than paging forever — the fallback message then points at the Shippo
+  dashboard. `voidLabel` posts the refund and records `labelVoidedAt` +
+  `labelRefundId` + `labelRefundStatus`; `checkLabelRefund` re-reads a status
+  that hasn't settled. **A refund request is not a refund**: QUEUED/PENDING can
+  sit for up to a fortnight while the carrier confirms the parcel was never
+  scanned, a scanned parcel comes back ERROR and stays charged, and the money
+  returns as a credit on the next Shippo invoice rather than as cash. So the
+  label fields are deliberately *left on the order* — a rejected refund leaves
+  the label live and printable. What does change is fulfillment: nothing
+  shipped, so the order goes back to `unfulfilled` with `shippedAt` cleared, and
+  the label page turns into "Buy a replacement label" (the double-buy guard
+  ignores a voided label, and buying again clears the void fields, because the
+  new label is what the order's label fields now describe). An ERROR from
+  Shippo changes nothing at all. Shippo only accepts a refund request within 90
+  days of purchase.
 - **Packaging presets** (`lib/packaging.ts`). Named mailer/box presets (name +
   tare weight) stored as JSON in the `Setting` table, with sensible defaults when
   unset. Managed at `/admin/orders/packaging` (add/delete). On the buy-label page
@@ -603,6 +625,21 @@ seed + fallback — see below.
     describe the same rule the same way whichever way the sale came in. The form
     shows the rule and its value as the items are typed — an automatic discount
     nobody can see before saving is the same bug in a quieter costume.
+  - **"No discount on this sale"** is the override, and it beats a code and a
+    rule alike (`noDiscount` on the form, re-read server-side in
+    `createManualOrder`). The rules only see an item count and a subtotal;
+    they can't tell a freebie from a sale. One bought item plus two thrown in
+    free is a three-item order as far as a bundle rule can tell, so the rule
+    fires and takes its percentage off the one line that was actually being
+    charged for — correct arithmetic, wrong sale, and until this existed there
+    was no way to say so. Ticking it clears any typed code too ("no discount"
+    has to mean no discount; a validated code left sitting there would
+    re-apply itself the moment the box was unticked) and the form then says
+    what the rule *would* have taken off, so turning it down is a visible
+    choice rather than a silent one. It rides along in the parked-draft payload
+    (`lib/order-draft.ts`) with a false default rather than a
+    `DRAFT_VERSION` bump, which would have made every already-parked sale
+    unreadable.
   - **Delivery is an explicit choice**, In person vs Ship it, rather than being
     inferred from whether shipping was charged (free shipping used to read as a
     pickup). Shipping asks for an address and stores it in the same shape the
@@ -798,6 +835,17 @@ seed + fallback — see below.
   That fallback is the shop's *public* address, which isn't necessarily the one
   whoever packs the orders reads, so it's worth setting explicitly. Hand-entered
   sales deliberately raise no alert — you know about a sale you just typed in.
+  **"Send a test order alert"** (dashboard, under Setup status) exists because
+  "On" is not the same as "arriving". Three failures look identical from the
+  shop's side: no key, a send Resend rejects (unverified domain, or a free
+  account that may only mail its own owner), and a send that succeeded to an
+  address nobody reads. `sendTestOwnerAlert` sends the alert for real and
+  reports which of those happened — it names the address it went to and
+  surfaces Resend's own error body, which is why `send()` is now a thin wrapper
+  over `sendDetailed()`. The third case is the one to suspect when the panel
+  looks healthy: the fallback address is on the shop's *sending* domain, and a
+  domain set up to send mail has no inbox unless someone also set one up to
+  receive it.
 - **Fulfillment status.** `Order.fulfillmentStatus` (unfulfilled → shipped →
   delivered). Buying a label auto-marks the order shipped (once) + emails
   tracking; the Orders table's `FulfillmentControl` (client) sets status inline

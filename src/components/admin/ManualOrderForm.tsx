@@ -301,12 +301,19 @@ export function ManualOrderForm({
   const [promo, setPromo] = useState<Promo | null>(null);
   const [promoError, setPromoError] = useState<string | null>(null);
   const [checking, startCheck] = useTransition();
+  // Hold the automatic rules off this sale. An automatic discount is worked out
+  // from the item count and the subtotal, and neither knows *why* a line is on
+  // the order: one bought thing plus two freebies is a three-item sale as far
+  // as a bundle rule can tell, so it fires and takes money off the one line
+  // that was actually being charged for. The owner is the one who knows, so
+  // she gets the final say.
+  const [noDiscount, setNoDiscount] = useState(false);
 
   /** Current form state as the shared payload shape. */
   const payload = (): OrderDraftPayload => ({
     v: DRAFT_VERSION,
     rows, customerName, email, phone, notes, addr,
-    ship, invoice, shippingCharged, decrement, codeInput, promo,
+    ship, invoice, shippingCharged, decrement, codeInput, promo, noDiscount,
   });
 
   const applyDraft = useCallback((d: OrderDraftPayload) => {
@@ -324,6 +331,7 @@ export function ManualOrderForm({
     // The server re-checks any code on submit, so a restored one can't
     // mis-charge — at worst it's re-validated against the same subtotal.
     setPromo(d.promo);
+    setNoDiscount(d.noDiscount);
   }, []);
 
   // What was in storage when this page was opened (see `draftSnapshot`).
@@ -369,14 +377,14 @@ export function ManualOrderForm({
         v: DRAFT_VERSION,
         savedAt: Date.now(),
         rows, customerName, email, phone, notes, addr,
-        ship, invoice, shippingCharged, decrement, codeInput, promo,
+        ship, invoice, shippingCharged, decrement, codeInput, promo, noDiscount,
       });
     }, 500);
     return () => clearTimeout(t);
   }, [
     restorable,
     rows, customerName, email, phone, notes, addr,
-    ship, invoice, shippingCharged, decrement, codeInput, promo,
+    ship, invoice, shippingCharged, decrement, codeInput, promo, noDiscount,
   ]);
 
   /**
@@ -479,15 +487,27 @@ export function ManualOrderForm({
 
   // The automatic rule this sale qualifies for, mirroring what the server will
   // work out on submit. A typed code is deliberate and takes its place.
-  const autoRule = promo
+  // What the rules would do left to themselves. Worked out even when they've
+  // been waved off, so the form can say what it is she's turning down rather
+  // than silently showing no discount at all.
+  const autoRuleIfAllowed = promo
     ? null
     : pickBestRule(discountRules, { totalQty, subtotalCents });
-  const autoDiscountCents = autoRule
-    ? Math.min(ruleDiscountCents(autoRule, { totalQty, subtotalCents }), subtotalCents)
+  const autoCentsIfAllowed = autoRuleIfAllowed
+    ? Math.min(
+        ruleDiscountCents(autoRuleIfAllowed, { totalQty, subtotalCents }),
+        subtotalCents,
+      )
     : 0;
+  const autoRule = noDiscount ? null : autoRuleIfAllowed;
+  const autoDiscountCents = noDiscount ? 0 : autoCentsIfAllowed;
 
-  const discountCents = promo ? promo.discountCents : autoDiscountCents;
-  const discountLabel = promo ? promo.code : autoRule?.label ?? null;
+  const discountCents = noDiscount
+    ? 0
+    : promo
+      ? promo.discountCents
+      : autoDiscountCents;
+  const discountLabel = noDiscount ? null : promo ? promo.code : autoRule?.label ?? null;
   const discount = discountCents / 100;
   const shippingNum = ship ? Math.max(0, Number(shippingCharged) || 0) : 0;
   const total = Math.max(0, subtotal - discount + shippingNum);
@@ -758,18 +778,19 @@ export function ManualOrderForm({
           <input
             type="text"
             value={codeInput}
+            disabled={noDiscount}
             onChange={(e) => {
               setCodeInput(e.target.value);
               setPromo(null);
               setPromoError(null);
             }}
             placeholder="e.g. WELCOME10"
-            className="w-48 rounded-lg border border-border bg-white px-3 py-2 text-sm uppercase text-ink placeholder:normal-case"
+            className="w-48 rounded-lg border border-border bg-white px-3 py-2 text-sm uppercase text-ink placeholder:normal-case disabled:opacity-50"
           />
           <button
             type="button"
             onClick={applyCode}
-            disabled={checking || !codeInput.trim() || subtotalCents <= 0}
+            disabled={checking || noDiscount || !codeInput.trim() || subtotalCents <= 0}
             className="rounded-lg border border-border bg-white px-3 py-2 text-sm font-medium text-ink-soft hover:bg-sand disabled:opacity-50"
           >
             {checking ? "Checking…" : "Apply"}
@@ -787,7 +808,7 @@ export function ManualOrderForm({
             </button>
           )}
         </div>
-        {promo && (
+        {promo && !noDiscount && (
           <p className="mt-2 text-sm text-sage-deep">
             {promo.label} — −${(promo.discountCents / 100).toFixed(2)} applied.
           </p>
@@ -802,11 +823,55 @@ export function ManualOrderForm({
             replaces it.
           </p>
         )}
-        {promoError && (
+        {promoError && !noDiscount && (
           <p className="mt-2 text-sm text-red-700">{promoError}</p>
         )}
+
+        {/* The way out of a discount she doesn't want. Clearing any typed code
+            as well, because "no discount" has to mean no discount — leaving a
+            validated code behind to be re-applied the moment the box is
+            unticked is how a total changes without anyone touching it. */}
+        <label className="mt-4 flex cursor-pointer items-start gap-2 border-t border-border pt-3 text-sm text-ink">
+          <input
+            type="checkbox"
+            checked={noDiscount}
+            onChange={(e) => {
+              setNoDiscount(e.target.checked);
+              if (e.target.checked) {
+                setPromo(null);
+                setCodeInput("");
+                setPromoError(null);
+              }
+            }}
+            className="mt-0.5"
+          />
+          <span>
+            No discount on this sale
+            <span className="block text-xs text-ink-soft">
+              Charge full price even if a bundle or spend rule would fire — for
+              a sale with free items on it, or a price already agreed.
+            </span>
+          </span>
+        </label>
+        {noDiscount && autoRuleIfAllowed && (
+          <p className="mt-2 text-sm text-ink-soft">
+            {autoRuleIfAllowed.label} would have taken off −$
+            {(autoCentsIfAllowed / 100).toFixed(2)}. It isn’t being applied.
+          </p>
+        )}
+
         {/* Only a code that validated is submitted; the server checks it again. */}
-        <input type="hidden" name="promoCode" value={promo?.code ?? ""} />
+        <input
+          type="hidden"
+          name="promoCode"
+          value={noDiscount ? "" : (promo?.code ?? "")}
+        />
+        {/* Tells the server not to reach for the automatic rules either. */}
+        <input
+          type="hidden"
+          name="noDiscount"
+          value={noDiscount ? "on" : ""}
+        />
       </div>
 
       {/* ── Customer ──────────────────────────────────────────────── */}

@@ -13,6 +13,7 @@ import {
   resolveRange,
 } from "@/lib/date-range";
 import { orderNotifyAddresses } from "@/lib/email";
+import { TestEmailButton } from "@/components/admin/TestEmailButton";
 
 export const dynamic = "force-dynamic";
 
@@ -435,6 +436,9 @@ export default async function AdminDashboard({
           Green = live · amber = test mode · grey = not set. Modes only — no keys
           are shown.
         </p>
+        {/* The one row above that can read "On" and still not work: the alert
+            is only as good as the address it goes to. */}
+        <TestEmailButton />
       </section>
     </div>
   );
