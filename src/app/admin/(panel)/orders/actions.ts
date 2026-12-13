@@ -7,7 +7,14 @@ import type { Order } from "@prisma/client";
 import { getPrisma } from "@/lib/db";
 import { store } from "@/data/store";
 import { getStripe, isStripeConfigured } from "@/lib/stripe";
-import { buyLabel, isShippoTestMode } from "@/lib/shipping";
+import {
+  buyLabel,
+  findTransactionIdByTracking,
+  getRefund,
+  isShippoTestMode,
+  refundLabel,
+  type RefundResult,
+} from "@/lib/shipping";
 import {
   sendRefundConfirmation,
   sendShippingNotification,
@@ -108,13 +115,18 @@ export async function purchaseLabel(
 ): Promise<void> {
   const prisma = getPrisma();
   // Never buy a second label for an order that already has one (Shippo charges
-  // real money per label). Send them to the existing-label view instead.
+  // real money per label). Send them to the existing-label view instead. A
+  // label that's been sent back for a refund doesn't count — cancelling one is
+  // how you get to buy the right one.
   const already = await prisma.order.findUnique({ where: { id: orderId } });
-  if (already?.labelUrl) redirect(`/admin/orders/${orderId}/label`);
+  if (already?.labelUrl && !already.labelVoidedAt) {
+    redirect(`/admin/orders/${orderId}/label`);
+  }
 
   let updated: Order | null = null;
   try {
-    const { labelUrl, trackingNumber, carrier } = await buyLabel(rateObjectId);
+    const { labelUrl, trackingNumber, carrier, transactionId } =
+      await buyLabel(rateObjectId);
     const existing = await prisma.order.findUnique({ where: { id: orderId } });
     updated = await prisma.order.update({
       where: { id: orderId },
@@ -122,6 +134,12 @@ export async function purchaseLabel(
         labelUrl,
         trackingNumber,
         carrier,
+        labelTxId: transactionId || null,
+        // This is a new label; the previous one's refund is its own history and
+        // is no longer what the order's label fields describe.
+        labelVoidedAt: null,
+        labelRefundId: null,
+        labelRefundStatus: null,
         // Buying a label marks the order shipped (once) and timestamps it.
         ...(existing?.shippedAt
           ? {}
@@ -137,6 +155,105 @@ export async function purchaseLabel(
 
   // Notify the customer with tracking — best-effort, never blocks the redirect.
   if (updated) await sendShippingNotification(toEmailOrder(updated));
+
+  revalidatePath("/admin/orders");
+  redirect(`/admin/orders/${orderId}/label`);
+}
+
+/**
+ * Cancel a bought label and ask Shippo to refund it — the parcel never went
+ * out (the customer came to collect it, the address was wrong, the wrong
+ * service got picked).
+ *
+ * The label fields are deliberately left on the order. A refund request is not
+ * a refund: the carrier can still reject it days later if the parcel was
+ * scanned, and if that happens the label is live again and she needs to be
+ * able to print it. What changes now is the order's fulfillment — nothing has
+ * shipped, so it goes back to unfulfilled and the label page offers to buy a
+ * replacement.
+ */
+export async function voidLabel(orderId: string): Promise<void> {
+  const prisma = getPrisma();
+  const order = await prisma.order.findUnique({ where: { id: orderId } });
+
+  function fail(message: string): never {
+    redirect(
+      `/admin/orders/${orderId}/label?voidError=${encodeURIComponent(message)}`,
+    );
+  }
+
+  if (!order?.labelUrl) fail("There's no label on this order to cancel.");
+  if (order.labelVoidedAt) redirect(`/admin/orders/${orderId}/label`);
+
+  // Labels bought before the transaction id was stored can still be found by
+  // their tracking number; only then is there nothing left to try.
+  let txId = order.labelTxId;
+  if (!txId && order.trackingNumber) {
+    try {
+      txId = await findTransactionIdByTracking(order.trackingNumber);
+    } catch {
+      txId = null;
+    }
+  }
+  if (!txId) {
+    fail(
+      "Couldn't find this label in Shippo. Cancel it from the Shippo dashboard instead (Shipping labels → Refund).",
+    );
+  }
+
+  let result: RefundResult;
+  try {
+    result = await refundLabel(txId);
+  } catch (e) {
+    fail(e instanceof Error ? e.message : "Label refund failed.");
+  }
+
+  // A refund Shippo rejects outright changes nothing: the label is still good
+  // and still charged, so the order is left exactly as it was.
+  if (result.status === "ERROR") {
+    fail(
+      result.error ??
+        "Shippo rejected the refund — a label the carrier has already scanned can't be refunded.",
+    );
+  }
+
+  await prisma.order.update({
+    where: { id: orderId },
+    data: {
+      labelVoidedAt: new Date(),
+      labelRefundId: result.refundId || null,
+      labelRefundStatus: result.status,
+      fulfillmentStatus: "unfulfilled",
+      shippedAt: null,
+    },
+  });
+
+  revalidatePath("/admin/orders");
+  redirect(`/admin/orders/${orderId}/label`);
+}
+
+/**
+ * Re-read a refund that Shippo hasn't settled yet. Carriers can take up to a
+ * fortnight to confirm a parcel was never scanned, so the status on the order
+ * is only as fresh as the last time it was asked for.
+ */
+export async function checkLabelRefund(orderId: string): Promise<void> {
+  const prisma = getPrisma();
+  const order = await prisma.order.findUnique({ where: { id: orderId } });
+  if (!order?.labelRefundId) redirect(`/admin/orders/${orderId}/label`);
+
+  try {
+    const result = await getRefund(order.labelRefundId);
+    await prisma.order.update({
+      where: { id: orderId },
+      data: { labelRefundStatus: result.status },
+    });
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : "Could not read the refund.";
+    redirect(
+      `/admin/orders/${orderId}/label?voidError=${encodeURIComponent(msg)}`,
+    );
+  }
 
   revalidatePath("/admin/orders");
   redirect(`/admin/orders/${orderId}/label`);

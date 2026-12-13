@@ -65,7 +65,8 @@ export default async function OrdersPage() {
       source: o.source,
       isGift: o.isGift,
       pickup: o.pickup,
-      hasLabel: Boolean(o.labelUrl),
+      // A label sent back for a refund isn't this order's label any more.
+      hasLabel: Boolean(o.labelUrl) && !o.labelVoidedAt,
       carrier: o.carrier,
       trackingNumber: o.trackingNumber,
     };

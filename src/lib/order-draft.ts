@@ -52,6 +52,14 @@ export type OrderDraftPayload = {
   decrement: boolean;
   codeInput: string;
   promo: DraftPromo | null;
+  /**
+   * The shop owner has said this sale takes no discount at all — not the
+   * automatic rule, not a code. Added after `DRAFT_VERSION` 1 and read with a
+   * false default on purpose: bumping the version would have made every parked
+   * sale unreadable, and a draft that quietly loses its discount setting is
+   * worse than one that falls back to the normal behaviour.
+   */
+  noDiscount: boolean;
 };
 
 /**
@@ -119,6 +127,7 @@ export function parseDraftPayload(raw: unknown): OrderDraftPayload | null {
     decrement: d.decrement !== false,
     codeInput: str(d.codeInput),
     promo,
+    noDiscount: bool(d.noDiscount),
   };
 }
 

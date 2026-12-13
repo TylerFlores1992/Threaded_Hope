@@ -156,6 +156,12 @@ export async function createManualOrder(formData: FormData): Promise<void> {
   const ship = formData.get("delivery") === "ship";
   const byInvoice = formData.get("payment") === "invoice";
   const promoCode = String(formData.get("promoCode") ?? "").trim();
+  // "No discount on this sale" — the owner has looked at what the rules want to
+  // do and said no. The automatic rules read a cart's item count and subtotal;
+  // they can't tell a freebie from a sale, so one paid item plus two free ones
+  // trips a three-item bundle rule and discounts the only line being charged
+  // for. This is the override, and it beats everything below.
+  const noDiscount = formData.get("noDiscount") === "on";
   // Set when this sale was opened from a parked draft, so recording it retires
   // that draft rather than leaving a copy to be recorded a second time.
   const draftId = String(formData.get("draftId") ?? "").trim();
@@ -239,7 +245,9 @@ export async function createManualOrder(formData: FormData): Promise<void> {
   // that would have fired on its own.
   let discountCents = 0;
   let discountLabel: string | null = null;
-  if (promoCode) {
+  if (noDiscount) {
+    // Nothing to work out: no code, no rule, full price.
+  } else if (promoCode) {
     const promo = await lookupPromoCode(promoCode, subtotalCents);
     if (!promo.ok) fail(`Discount code: ${promo.error}`);
     discountCents = promo.discountCents;

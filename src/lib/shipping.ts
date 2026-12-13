@@ -143,6 +143,7 @@ export async function createShipment(
 }
 
 type TransactionResult = {
+  object_id?: string;
   status?: string;
   label_url?: string;
   tracking_number?: string;
@@ -198,6 +199,7 @@ export async function buyLabel(rateObjectId: string): Promise<{
   labelUrl: string;
   trackingNumber: string;
   carrier: string;
+  transactionId: string;
 }> {
   let data = await createTransaction(rateObjectId, "PDF_4x6");
 
@@ -218,5 +220,104 @@ export async function buyLabel(rateObjectId: string): Promise<{
     labelUrl: data.label_url,
     trackingNumber: data.tracking_number ?? "",
     carrier: data.rate?.provider ?? "",
+    // Kept on the order so the label can be refunded later: Shippo refunds a
+    // transaction, and this id is the only handle on it.
+    transactionId: data.object_id ?? "",
   };
+}
+
+/* ── Refunding (cancelling) a label ──────────────────────────────────────── */
+
+export type RefundStatus = "QUEUED" | "PENDING" | "SUCCESS" | "ERROR";
+
+export type RefundResult = {
+  refundId: string;
+  /** Shippo's own status, normalised. See the UI copy for what each means. */
+  status: RefundStatus;
+  /** Shippo's explanation when the refund was rejected outright. */
+  error: string | null;
+};
+
+type ShippoRefund = {
+  object_id?: string;
+  status?: string;
+  messages?: { text?: string }[];
+};
+
+function readRefund(data: ShippoRefund): RefundResult {
+  const raw = (data.status ?? "").toUpperCase();
+  const status: RefundStatus =
+    raw === "SUCCESS" || raw === "PENDING" || raw === "ERROR" ? raw : "QUEUED";
+  const error =
+    (data.messages ?? []).map((m) => m.text).filter(Boolean).join("; ") || null;
+  return { refundId: data.object_id ?? "", status, error };
+}
+
+/**
+ * Ask Shippo to refund a bought label.
+ *
+ * The money doesn't come back as cash: a refunded label becomes a credit line
+ * on the next Shippo invoice. Carriers decide, not Shippo, so the answer is
+ * rarely immediate — QUEUED/PENDING can sit for up to 14 days while the
+ * carrier confirms the parcel was never scanned, and a label that *was*
+ * scanned comes back ERROR and stays chargeable. Shippo only accepts a refund
+ * request within 90 days of buying the label.
+ */
+export async function refundLabel(transactionId: string): Promise<RefundResult> {
+  const res = await fetch(`${API}/refunds/`, {
+    method: "POST",
+    headers: authHeaders(),
+    body: JSON.stringify({ transaction: transactionId, async: false }),
+    cache: "no-store",
+  });
+  if (!res.ok) {
+    const text = await res.text();
+    throw new Error(`Shippo error (${res.status}): ${text.slice(0, 500)}`);
+  }
+  return readRefund((await res.json()) as ShippoRefund);
+}
+
+/** Re-read a refund that was QUEUED or PENDING, to see where it got to. */
+export async function getRefund(refundId: string): Promise<RefundResult> {
+  const res = await fetch(`${API}/refunds/${refundId}/`, {
+    headers: authHeaders(),
+    cache: "no-store",
+  });
+  if (!res.ok) {
+    const text = await res.text();
+    throw new Error(`Shippo error (${res.status}): ${text.slice(0, 500)}`);
+  }
+  return readRefund((await res.json()) as ShippoRefund);
+}
+
+/**
+ * Find the transaction id of an already-bought label from its tracking number.
+ *
+ * Only needed for labels bought before the id was stored on the order. Shippo
+ * has no tracking-number filter on the transactions list, so this walks the
+ * most recent pages and matches locally — fine for a shop that buys a handful
+ * of labels a week, and it gives up rather than paging forever.
+ */
+export async function findTransactionIdByTracking(
+  trackingNumber: string,
+): Promise<string | null> {
+  if (!trackingNumber) return null;
+  const PAGES = 5;
+  for (let page = 1; page <= PAGES; page++) {
+    const res = await fetch(`${API}/transactions/?results=100&page=${page}`, {
+      headers: authHeaders(),
+      cache: "no-store",
+    });
+    if (!res.ok) return null;
+    const data = (await res.json()) as {
+      results?: { object_id?: string; tracking_number?: string }[];
+      next?: string | null;
+    };
+    const hit = (data.results ?? []).find(
+      (t) => t.tracking_number === trackingNumber,
+    );
+    if (hit?.object_id) return hit.object_id;
+    if (!data.next) return null;
+  }
+  return null;
 }

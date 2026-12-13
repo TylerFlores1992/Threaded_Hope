@@ -438,6 +438,27 @@ for closing out imported history), and **local-pickup** orders, which show
 *Awaiting pickup* → *Picked up* instead of shipped/delivered and have no tracking
 to send. Resend's **Logs** tab shows every send with delivery status.
 
+**"I'm not getting the new-order emails."** The panel saying *Order emails: On*
+only means the key is set; it says nothing about whether the mail lands. Press
+**Send a test order alert** on the admin dashboard (under Setup status) — it
+sends the real alert and tells you which of three things is happening:
+
+1. **It won't send at all.** The error comes straight from Resend. Usually an
+   unverified sending domain, or a free account that will only deliver to the
+   address the Resend account was opened with until a domain is verified.
+2. **It sends, and the address is wrong.** The alert prints the address it went
+   to. With `ORDER_NOTIFY_EMAIL` unset that is the shop's public contact
+   address from `src/data/store.ts` — which is on the *sending* domain, and a
+   domain set up to send mail has no inbox unless someone also set up mail
+   hosting to receive it. Mail to an address like that goes nowhere quietly.
+   Set `ORDER_NOTIFY_EMAIL` in Vercel to an inbox that's actually read (a Gmail
+   is fine; comma-separate several people), then redeploy.
+3. **It sends and arrives — in the spam or Promotions folder.** Mark it "not
+   spam" and add the from-address to contacts.
+
+Nothing above affects whether orders are recorded: the email is sent after the
+order is committed and a failure is logged and swallowed on purpose.
+
 ### Recording a sale by hand
 
 **Admin → Orders → Create order** records a sale made off the website — in
@@ -457,6 +478,16 @@ person, at a fair, or for a friend.
   order gets one discount, not both, the same as a website checkout.
   (A quantity rule counts **items**, so three of one thing qualifies for "3 or
   more" just as one each of three things does.)
+- **"No discount on this sale"** turns all of that off for one order. Tick the
+  box under Discount code and the sale is recorded at full price — no automatic
+  rule, no code (ticking it clears any code you'd applied). The form still says
+  what the rule *would* have taken off, so you can see what you're turning down.
+  What it's for: **a sale with free items on it.** The rules only see how many
+  items are on the order and what it adds up to — they can't tell a freebie from
+  a sale. Add one item and throw in two free, and a "buy 3 or more" rule sees a
+  three-item order, fires, and takes its percentage off the one item you were
+  actually charging for. Tick the box and it doesn't. Same for a price you've
+  already agreed with someone and don't want a rule moving.
 - **Save draft — for an order that might not happen.** Getting one ready before
   it's certain (a friend deciding, a fair you haven't packed for) — fill in as
   much as you know, give it a name if you like, and press **Save draft**. It
@@ -608,6 +639,29 @@ Notes / gotchas learned in practice:
   sheet with the 4x6 label rotated into one corner. Shippo generated those files
   and they can't be re-sized, so print those on letter paper and trim; buying a
   replacement would cost the postage again.)
+- **A label you don't end up using can be cancelled for a refund.** Open the
+  order → **View label** → **Cancel label & request refund**. Use it when the
+  parcel never goes out: the customer comes to collect it instead, the address
+  was wrong, or the wrong service got picked. Things to know before you lean on
+  it:
+  - **It's a request, not a refund.** Shippo asks the carrier, and the carrier
+    only agrees if the parcel was never scanned. The status sits *queued* or
+    *pending* — up to about two weeks for USPS — then settles to refunded or
+    rejected. **Check refund status** on the label page re-reads it.
+  - **The money comes back as a credit on your next Shippo invoice**, not as
+    cash to your card.
+  - **A label the carrier has already scanned can't be refunded.** Do it before
+    the parcel goes in the mail; afterwards the label stays charged.
+  - **Within 90 days** of buying the label, and **one label per request**.
+  - **The cancelled label stays printable.** A refund can be rejected days
+    later, and then the label is live again — so it isn't deleted. What does
+    change is the order: it goes back to **unfulfilled** (nothing shipped), and
+    the label page offers to buy a replacement. If the customer is collecting
+    it, mark it picked up from the Orders page as usual.
+  - Labels bought before **December 2026** didn't record their Shippo
+    transaction id, so cancelling one looks it up by tracking number. If it
+    can't be found, the page says so and you can refund it from the Shippo
+    dashboard instead (**Shipping labels → Refund**).
 
 ## Deploy to production
 

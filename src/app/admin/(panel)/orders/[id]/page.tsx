@@ -132,7 +132,11 @@ export default async function OrderDetailPage({
             href={`/admin/orders/${order.id}/label`}
             className="rounded-lg border border-border bg-white px-3 py-2 text-sm font-medium text-ink-soft hover:bg-sand"
           >
-            {order.labelUrl ? "View label" : "Buy shipping label"}
+            {order.labelUrl && !order.labelVoidedAt
+              ? "View label"
+              : order.labelVoidedAt
+                ? "Label cancelled — buy another"
+                : "Buy shipping label"}
           </Link>
         )}
       </div>

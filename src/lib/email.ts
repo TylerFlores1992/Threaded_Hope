@@ -101,16 +101,24 @@ export function htmlToText(html: string): string {
   );
 }
 
-async function send(opts: {
+type SendOpts = {
   /** One address, or several when more than one person wants the alert. */
   to: string | string[];
   subject: string;
   html: string;
   /** Defaults to the shop address; contact messages reply to the sender. */
   replyTo?: string;
-}): Promise<boolean> {
+};
+
+/** Every send goes through here; `send` is this with the detail thrown away. */
+async function sendDetailed(
+  opts: SendOpts,
+): Promise<{ ok: boolean; error: string | null }> {
   const to = (Array.isArray(opts.to) ? opts.to : [opts.to]).filter(Boolean);
-  if (!isEmailConfigured() || to.length === 0) return false;
+  if (!isEmailConfigured()) {
+    return { ok: false, error: "RESEND_API_KEY isn’t set." };
+  }
+  if (to.length === 0) return { ok: false, error: "No address to send to." };
   try {
     const res = await fetch(RESEND_URL, {
       method: "POST",
@@ -130,14 +138,22 @@ async function send(opts: {
       cache: "no-store",
     });
     if (!res.ok) {
-      console.error("Email send failed:", res.status, await res.text());
-      return false;
+      const body = await res.text();
+      console.error("Email send failed:", res.status, body);
+      return { ok: false, error: `Resend ${res.status}: ${body.slice(0, 300)}` };
     }
-    return true;
+    return { ok: true, error: null };
   } catch (err) {
     console.error("Email send error:", err);
-    return false;
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : "Send failed.",
+    };
   }
+}
+
+async function send(opts: SendOpts): Promise<boolean> {
+  return (await sendDetailed(opts)).ok;
 }
 
 // ── Types & formatting ──────────────────────────────────────────────────────
@@ -481,4 +497,37 @@ export async function sendShippingNotification(order: EmailOrder): Promise<boole
     subject: `Your ${store.name} order has shipped ${orderRef(order.id)}`,
     html: shell(inner),
   });
+}
+
+/**
+ * Send the new-order alert to whoever is configured, with a made-up order, and
+ * report back what happened.
+ *
+ * Answers the question "why am I not getting these?" without needing the Resend
+ * dashboard. Three things can go wrong and they look identical from the shop's
+ * side: the key is missing, Resend rejects the send (unverified domain, or a
+ * free account that may only mail its own owner), or the send succeeds and the
+ * address simply isn't a mailbox anyone reads. This tells the first two apart
+ * from the third — and names the address it went to, which is the third.
+ */
+export async function sendTestOwnerAlert(): Promise<{
+  ok: boolean;
+  to: string[];
+  from: string;
+  error: string | null;
+}> {
+  const to = orderNotifyAddresses();
+  const inner = `
+    <h1 style="font-size:20px;margin:0 0 8px">Test alert ✅</h1>
+    <p style="margin:0;color:#6a6456">This is what a new-order alert looks like. If it reached you, new orders will too.</p>
+    <p style="margin:14px 0 0;font-size:13px;color:#8a8272">Sent from the ${esc(store.name)} admin — no order was created.</p>
+    <div style="text-align:center;margin-top:20px">
+      <a href="${SITE_URL}/admin/orders" style="display:inline-block;background:#5b6b52;color:#fff;text-decoration:none;padding:10px 20px;border-radius:999px;font-size:14px">Open admin</a>
+    </div>`;
+  const result = await sendDetailed({
+    to,
+    subject: `Test — new-order alerts are working`,
+    html: shell(inner),
+  });
+  return { ok: result.ok, to, from: fromAddress(), error: result.error };
 }
