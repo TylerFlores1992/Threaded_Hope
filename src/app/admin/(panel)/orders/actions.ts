@@ -552,6 +552,98 @@ export async function setFulfillmentMany(
  * payable (and keep Stripe chasing it), so the customer could end up paying
  * twice for the same order.
  */
+/**
+ * Ask Stripe what it thinks of this order's invoice, and believe it.
+ *
+ * An invoiced order only flips to paid when the `invoice.paid` webhook arrives.
+ * If that event isn't subscribed on the Stripe endpoint, or a delivery is lost,
+ * the money is in Stripe and the order sits "pending" for ever with nothing in
+ * the admin to say otherwise — the customer says they paid and the shop can't
+ * see it. This closes that gap: it reads the invoice back and settles the
+ * question either way, including for an order that was paid before whatever was
+ * wrong got fixed.
+ *
+ * Unlike "They paid another way" this is not an override — it records what
+ * Stripe reports, and leaves the order alone when Stripe says it is unpaid.
+ */
+export async function checkInvoicePayment(orderId: string): Promise<{
+  changed: boolean;
+  /** Stripe's own invoice status, when it could be read. */
+  status: string | null;
+  message: string;
+}> {
+  const prisma = getPrisma();
+  const order = await prisma.order.findUnique({ where: { id: orderId } });
+  if (!order) return { changed: false, status: null, message: "Order not found." };
+  if (order.status !== "pending") {
+    return {
+      changed: false,
+      status: null,
+      message: `This order is already marked ${order.status}.`,
+    };
+  }
+  if (!isStripeConfigured()) {
+    return {
+      changed: false,
+      status: null,
+      message: "Stripe isn’t connected, so the invoice can’t be read.",
+    };
+  }
+  // Only an order whose payment reference *is* a Stripe invoice can be checked;
+  // a sale recorded without one carries a `manual_…` reference instead.
+  if (!order.stripeSessionId.startsWith("in_")) {
+    return {
+      changed: false,
+      status: null,
+      message:
+        "This order has no Stripe invoice behind it, so there's nothing to check.",
+    };
+  }
+
+  let status: string | null = null;
+  try {
+    const invoice = await getStripe().invoices.retrieve(order.stripeSessionId);
+    status = invoice.status ?? null;
+  } catch (err) {
+    console.error("Couldn't read the invoice from Stripe:", err);
+    return {
+      changed: false,
+      status: null,
+      message:
+        err instanceof Error
+          ? `Stripe wouldn’t answer: ${err.message}`
+          : "Stripe wouldn’t answer.",
+    };
+  }
+
+  if (status !== "paid") {
+    return {
+      changed: false,
+      status,
+      message:
+        status === "void"
+          ? "Stripe says this invoice was voided, so no card payment can arrive for it. If they paid another way, use the button beside this one."
+          : "Stripe says this invoice still isn’t paid by card. If they paid by Venmo, Zelle or cash, use “They paid another way”.",
+    };
+  }
+
+  // Paid in Stripe. Clearing `invoiceUrl` matches what the webhook's own
+  // counterpart does and retires the "Awaiting payment" banner.
+  await prisma.order.update({
+    where: { id: orderId },
+    data: { status: "paid", invoiceUrl: null },
+  });
+  revalidatePath("/admin");
+  revalidatePath("/admin/orders");
+  revalidatePath(`/admin/orders/${orderId}`);
+  revalidatePath("/admin/customers");
+  return {
+    changed: true,
+    status,
+    message: "Stripe has it as paid — the order is now marked paid.",
+  };
+}
+
 export async function markInvoicePaid(orderId: string): Promise<void> {
   const prisma = getPrisma();
   const order = await prisma.order.findUnique({ where: { id: orderId } });
