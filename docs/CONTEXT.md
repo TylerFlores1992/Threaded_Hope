@@ -652,7 +652,18 @@ seed + fallback — see below.
     shop can bill it: Stripe raises an invoice, the customer is emailed a pay
     link, and the order is saved `status: "pending"` with the hosted URL in
     `Order.invoiceUrl` and the **invoice id in `stripeSessionId`** (which is what
-    lets the `invoice.paid` webhook find the row again). A Stripe *invoice* is
+    lets the `invoice.paid` webhook find the row again). **An invoiced order can
+    also be settled from the admin**, two ways that are deliberately different.
+    *Check with Stripe* (`checkInvoicePayment`) reads the invoice back and
+    records what Stripe reports, leaving the order alone when Stripe says
+    unpaid; *They paid another way* (`markInvoicePaid`) is the override for
+    Venmo/Zelle/cash and voids the open invoice so nobody pays twice. The first
+    exists because the order only flips on the webhook, so an endpoint that
+    never subscribed to `invoice.paid` (or one lost delivery) leaves the money
+    in Stripe and the order pending for ever with nothing in the admin to say
+    so — the customer says they paid and the shop cannot see it. The webhook
+    now also logs an `invoice.paid` that matched no pending order, which is the
+    quiet version of the same thing. A Stripe *invoice* is
     used rather than a Checkout Session because a session expires within 24
     hours and an emailed invoice has to stay payable. Invoice line items use
     `amount` (the whole line, quantity in the description) rather than

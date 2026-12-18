@@ -534,6 +534,25 @@ for, not money you have.
   order and press **They paid another way**. That marks it paid and cancels the
   card link so nobody pays twice.
 
+**"They say they paid, but the order still shows pending."** An invoiced order
+only flips to paid when Stripe's `invoice.paid` event reaches the site, so this
+is usually one of three things. Open the order and use the **Awaiting payment**
+banner:
+
+1. **They paid by Venmo, Zelle or cash.** Stripe never hears about those, so the
+   order is right to still say pending — press **They paid another way**. That
+   also voids the card link so they can't be charged a second time.
+2. **They paid by card and the site wasn't told.** Press **Check with Stripe**:
+   it reads the invoice back and marks the order paid if Stripe has the money.
+   If that's what happened, fix the cause too, or it will happen on the next
+   one — Stripe **Dashboard → Developers → Webhooks**, open the endpoint for
+   `threaded-hope.com/api/webhooks/stripe`, and make sure **`invoice.paid`** is
+   in its events alongside `checkout.session.completed`. Subscribing to only the
+   second is the usual reason invoiced orders never flip.
+3. **They think they paid but it didn't go through.** Check with Stripe says
+   unpaid and nothing was received another way — **Open the card payment page**
+   and check it with them; a declined card leaves the invoice open.
+
 Requires `STRIPE_SECRET_KEY` (to raise the invoice) and `RESEND_API_KEY` (to send
 it). Without email configured the invoice is still created and payable — the link
 is on the order page to send by hand.

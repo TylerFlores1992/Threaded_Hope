@@ -295,6 +295,16 @@ export async function POST(req: Request) {
       if (count > 0) {
         revalidatePath("/admin");
         revalidatePath("/admin/orders");
+      } else {
+        // Nothing matched. Either this order was already paid or refunded (a
+        // replay, which is fine and why the `pending` guard is there), or no
+        // row carries this invoice id — which is the quiet version of "she says
+        // she paid and the admin says pending", so say it out loud in the logs
+        // rather than returning 200 as though it had been handled.
+        console.warn(
+          `invoice.paid matched no pending order (invoice ${invoice.id}). ` +
+            `Already paid, or no order carries that invoice id.`,
+        );
       }
     } catch (err) {
       console.error("Failed to mark invoice paid:", err);
