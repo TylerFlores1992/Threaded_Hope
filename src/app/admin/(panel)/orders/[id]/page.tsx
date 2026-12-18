@@ -7,11 +7,14 @@ import { RefundPanel } from "@/components/admin/RefundPanel";
 import { AwaitingPayment } from "@/components/admin/AwaitingPayment";
 import { isFullyRefunded, isStripeBackedOrder } from "@/lib/order-refunds";
 import { variantChoices } from "@/lib/order-items";
+import { placeholderImage } from "@/lib/placeholder";
 
 export const dynamic = "force-dynamic";
 
 type Item = {
   name?: string;
+  /** Product slug, when the line came from the catalog (null on CSV imports). */
+  slug?: string | null;
   size?: string | null;
   /** Non-size choices (colour, style, …) as { group: option }. */
   options?: Record<string, string>;
@@ -41,6 +44,50 @@ export default async function OrderDetailPage({
   if (!order) notFound();
 
   const items = (Array.isArray(order.items) ? order.items : []) as Item[];
+
+  /**
+   * Product photo for each ordered line, so the order reads at a glance when
+   * it's being packed.
+   *
+   * The line is a snapshot and carries no image, so the photo comes from the
+   * catalog: by `slug` for anything bought here, falling back to an exact name
+   * match for CSV imports, which record `slug: null`. Lines whose product has
+   * since been deleted or renamed simply show the lettered placeholder the
+   * rest of the admin uses.
+   */
+  const slugs = [
+    ...new Set(
+      items
+        .map((it) => it.slug)
+        .filter((s): s is string => typeof s === "string" && s.trim() !== ""),
+    ),
+  ];
+  const names = [
+    ...new Set(
+      items
+        .map((it) => it.name)
+        .filter((n): n is string => typeof n === "string" && n.trim() !== ""),
+    ),
+  ];
+  const catalog =
+    slugs.length > 0 || names.length > 0
+      ? await getPrisma().product.findMany({
+          where: {
+            OR: [
+              ...(slugs.length > 0 ? [{ slug: { in: slugs } }] : []),
+              ...(names.length > 0 ? [{ name: { in: names } }] : []),
+            ],
+          },
+          select: { slug: true, name: true, image: true },
+        })
+      : [];
+  const photoBySlug = new Map(catalog.map((p) => [p.slug, p.image]));
+  const photoByName = new Map(catalog.map((p) => [p.name, p.image]));
+  const photoFor = (it: Item) =>
+    (it.slug ? photoBySlug.get(it.slug) : null) ||
+    (it.name ? photoByName.get(it.name) : null) ||
+    placeholderImage(it.name ?? "Item", 145);
+
   const ship = (order.shipping ?? null) as Shipping | null;
   const addr = ship?.address ?? null;
   const cents = (n: number) => formatPrice(n / 100);
@@ -209,6 +256,9 @@ export default async function OrderDetailPage({
         <table className="w-full text-left text-[13px]">
           <thead className="border-b border-border text-ink-soft">
             <tr>
+              <th className="w-14 py-2 font-medium">
+                <span className="sr-only">Photo</span>
+              </th>
               <th className="py-2 font-medium">Item</th>
               <th className="py-2 text-center font-medium">Qty</th>
               <th className="py-2 text-right font-medium">Price</th>
@@ -221,6 +271,15 @@ export default async function OrderDetailPage({
               const unit = it.unitAmountCents ?? 0;
               return (
                 <tr key={i}>
+                  <td className="py-2 pr-3">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src={photoFor(it)}
+                      alt=""
+                      className="h-12 w-12 rounded object-cover ring-1 ring-border"
+                      loading="lazy"
+                    />
+                  </td>
                   <td className="py-2 text-ink">
                     {it.name}
                     {variantChoices(it).map((c) => (
