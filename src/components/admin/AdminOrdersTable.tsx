@@ -14,6 +14,7 @@ import {
   deleteOrders,
   setFulfillmentMany,
 } from "@/app/admin/(panel)/orders/actions";
+import { formatStoreDate } from "@/lib/time";
 
 export type AdminOrder = {
   id: string;
@@ -429,7 +430,7 @@ export function AdminOrdersTable({ orders }: { orders: AdminOrder[] }) {
                   </Link>
                 </td>
                 <td className="whitespace-nowrap px-3 py-2.5 text-ink-soft">
-                  {new Date(o.createdAt).toLocaleDateString("en-US", {
+                  {formatStoreDate(o.createdAt, {
                     month: "short",
                     day: "numeric",
                   })}

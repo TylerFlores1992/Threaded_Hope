@@ -1,5 +1,6 @@
 import { prisma, isDbConfigured } from "@/lib/db";
 import { variantValues } from "@/lib/order-items";
+import { storeDayKey } from "@/lib/time";
 
 export const dynamic = "force-dynamic";
 
@@ -78,7 +79,7 @@ export async function GET(request: Request) {
       .join("; ");
     const count = items.reduce((n, it) => n + (it.quantity ?? 1), 0);
     return [
-      o.createdAt.toISOString().slice(0, 10),
+      storeDayKey(o.createdAt),
       `#${o.id.slice(-8).toUpperCase()}`,
       o.customerName ?? "",
       o.email ?? "",
@@ -103,7 +104,7 @@ export async function GET(request: Request) {
   });
 
   const csv = [headers.join(","), ...rows].join("\r\n");
-  const today = new Date().toISOString().slice(0, 10);
+  const today = storeDayKey(new Date());
 
   return new Response(csv, {
     headers: {

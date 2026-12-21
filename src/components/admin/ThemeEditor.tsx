@@ -29,6 +29,7 @@ import {
 } from "@/app/admin/(panel)/customize/actions";
 import { SITE_TEXT_FIELDS } from "@/lib/site-text-fields";
 import { SectionImageField } from "./SectionImageField";
+import { formatStoreDate } from "@/lib/time";
 
 type Tab = "sections" | "theme" | "history";
 type Device = "desktop" | "mobile";
@@ -328,7 +329,7 @@ export function ThemeEditor({
                         className="flex items-center justify-between gap-2 rounded-lg bg-white p-3 text-xs ring-1 ring-border"
                       >
                         <span className="text-ink-soft">
-                          {new Date(v.savedAt).toLocaleString("en-US", {
+                          {formatStoreDate(v.savedAt, {
                             dateStyle: "medium",
                             timeStyle: "short",
                           })}

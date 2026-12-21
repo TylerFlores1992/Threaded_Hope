@@ -3,12 +3,13 @@ import { getStripe, isStripeConfigured } from "@/lib/stripe";
 import { formatPrice } from "@/lib/format";
 import { StatStrip } from "@/components/admin/StatStrip";
 import { PayoutForm } from "@/components/admin/PayoutForm";
+import { formatStoreDate } from "@/lib/time";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 30;
 
 const date = (unix: number) =>
-  new Date(unix * 1000).toLocaleDateString("en-US", {
+  formatStoreDate(unix * 1000, {
     month: "short",
     day: "numeric",
     year: "numeric",

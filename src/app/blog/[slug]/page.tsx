@@ -62,10 +62,14 @@ export default async function BlogPostPage({
         ← Journal
       </Link>
       <p className="mt-4 text-xs uppercase tracking-wide text-ink-soft">
+        {/* `post.date` is a bare YYYY-MM-DD, not an instant: it parses as
+            UTC midnight, so it's read back in UTC. Rendering it in the shop's
+            zone would show the day before. */}
         {new Date(post.date).toLocaleDateString("en-US", {
           month: "long",
           day: "numeric",
           year: "numeric",
+          timeZone: "UTC",
         })}
       </p>
       <h1 className="mt-1 font-serif text-4xl text-ink">{post.title}</h1>

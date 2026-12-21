@@ -4,7 +4,21 @@
  * Each range knows how to bucket itself: short ranges are read day by day,
  * long ones month by month, so a year of data doesn't become 365 points.
  * Every range is compared against the equivalent stretch immediately before it.
+ *
+ * Buckets are the shop's calendar days and months, not UTC's — see
+ * `lib/time.ts`. Keyed in UTC, "Today" began at 4pm the afternoon before and an
+ * evening sale was counted against tomorrow.
  */
+import {
+  addDaysToKey,
+  addMonthsToKey,
+  storeDayKey,
+  storeHourKey,
+  storeMonthKey,
+  storeWallClock,
+  storeWallClockToInstant,
+} from "@/lib/time";
+
 export type RangeId =
   | "today"
   | "7d"
@@ -51,19 +65,37 @@ export type ResolvedRange = {
   previousLabel: string;
 };
 
-const DAY_MS = 86_400_000;
-
-const hourKey = (d: Date) => d.toISOString().slice(0, 13);
-const dayKey = (d: Date) => d.toISOString().slice(0, 10);
-const monthKey = (d: Date) => d.toISOString().slice(0, 7);
-
 /** Which bucket a timestamp belongs to, for the given granularity. */
 export function bucketKey(d: Date, bucketing: Bucketing): string {
-  if (bucketing === "month") return monthKey(d);
-  if (bucketing === "hour") return hourKey(d);
-  return dayKey(d);
+  if (bucketing === "month") return storeMonthKey(d);
+  if (bucketing === "hour") return storeHourKey(d);
+  return storeDayKey(d);
 }
 
+/** The instant a `YYYY-MM-DDTHH` bucket starts, for a query bound. */
+const hourKeyStart = (key: string): Date => {
+  const [day, hour] = key.split("T");
+  const [y, m, d] = day.split("-").map(Number);
+  return storeWallClockToInstant(y, m, d, Number(hour));
+};
+
+/** The instant a `YYYY-MM-DD` bucket starts. */
+const dayKeyStart = (key: string): Date => {
+  const [y, m, d] = key.split("-").map(Number);
+  return storeWallClockToInstant(y, m, d);
+};
+
+/** The instant a `YYYY-MM` bucket starts. */
+const monthKeyStart = (key: string): Date => {
+  const [y, m] = key.split("-").map(Number);
+  return storeWallClockToInstant(y, m, 1);
+};
+
+/*
+ * The labels read a key back as the civil value it is — a wall-clock reading
+ * with no zone of its own — so they're formatted in UTC. Shifting a key that
+ * already says "the 21st" into another zone is what would move it.
+ */
 const hourLabel = (key: string) =>
   new Date(`${key}:00:00Z`).toLocaleTimeString("en-US", {
     hour: "numeric",
@@ -84,34 +116,26 @@ const monthLabel = (key: string) =>
     timeZone: "UTC",
   });
 
-/** UTC-safe month arithmetic — avoids the day-of-month clamping trap. */
-function addMonths(d: Date, n: number): Date {
-  return new Date(
-    Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + n, 1, 0, 0, 0, 0),
-  );
-}
-
-const HOUR_MS = 3_600_000;
-
-function hourKeysEndingAt(end: Date, count: number): string[] {
+/**
+ * The buckets are stepped as calendar keys rather than by subtracting
+ * milliseconds: on the two days a year the clocks move, a day isn't 24 hours,
+ * and stepping by 86,400,000ms would skip or repeat a day.
+ */
+function hourKeysOfDay(dayKey: string, count: number): string[] {
   const keys: string[] = [];
-  for (let i = count - 1; i >= 0; i--) {
-    keys.push(hourKey(new Date(end.getTime() - i * HOUR_MS)));
-  }
+  for (let h = 0; h < count; h++) keys.push(`${dayKey}T${String(h).padStart(2, "0")}`);
   return keys;
 }
 
-function dayKeysEndingAt(end: Date, count: number): string[] {
+function dayKeysEndingAt(endKey: string, count: number): string[] {
   const keys: string[] = [];
-  for (let i = count - 1; i >= 0; i--) {
-    keys.push(dayKey(new Date(end.getTime() - i * DAY_MS)));
-  }
+  for (let i = count - 1; i >= 0; i--) keys.push(addDaysToKey(endKey, -i));
   return keys;
 }
 
-function monthKeysEndingAt(end: Date, count: number): string[] {
+function monthKeysEndingAt(endKey: string, count: number): string[] {
   const keys: string[] = [];
-  for (let i = count - 1; i >= 0; i--) keys.push(monthKey(addMonths(end, -i)));
+  for (let i = count - 1; i >= 0; i--) keys.push(addMonthsToKey(endKey, -i));
   return keys;
 }
 
@@ -122,6 +146,10 @@ function monthKeysEndingAt(end: Date, count: number): string[] {
 export function resolveRange(id: RangeId, now: Date): ResolvedRange {
   const label = RANGES.find((r) => r.id === id)?.label ?? id;
 
+  // Where the shop's clock stands right now — every range counts back from it.
+  const wall = storeWallClock(now);
+  const todayKey = storeDayKey(now);
+
   /**
    * Today is read hour by hour — a single day bucket would plot one point.
    * It runs from midnight to the hour in progress, and is compared against the
@@ -129,9 +157,9 @@ export function resolveRange(id: RangeId, now: Date): ResolvedRange {
    * check-in isn't measured against a full 24 hours and always looks down.
    */
   if (id === "today") {
-    const hours = now.getUTCHours() + 1;
-    const currentKeys = hourKeysEndingAt(now, hours);
-    const previousKeys = hourKeysEndingAt(new Date(now.getTime() - DAY_MS), hours);
+    const hours = wall.hour + 1;
+    const currentKeys = hourKeysOfDay(todayKey, hours);
+    const previousKeys = hourKeysOfDay(addDaysToKey(todayKey, -1), hours);
     return {
       id,
       label,
@@ -139,8 +167,8 @@ export function resolveRange(id: RangeId, now: Date): ResolvedRange {
       currentKeys,
       previousKeys,
       labels: currentKeys.map(hourLabel),
-      start: new Date(`${previousKeys[0]}:00:00Z`),
-      currentStart: new Date(`${currentKeys[0]}:00:00Z`),
+      start: hourKeyStart(previousKeys[0]),
+      currentStart: hourKeyStart(currentKeys[0]),
       rangeLabel: dayLabel(currentKeys[0].slice(0, 10)),
       previousLabel: dayLabel(previousKeys[0].slice(0, 10)),
     };
@@ -150,8 +178,8 @@ export function resolveRange(id: RangeId, now: Date): ResolvedRange {
   const days: Partial<Record<RangeId, number>> = { "7d": 7, "30d": 30, "90d": 90 };
   const n = days[id];
   if (n) {
-    const currentKeys = dayKeysEndingAt(now, n);
-    const previousKeys = dayKeysEndingAt(new Date(now.getTime() - n * DAY_MS), n);
+    const currentKeys = dayKeysEndingAt(todayKey, n);
+    const previousKeys = dayKeysEndingAt(addDaysToKey(todayKey, -n), n);
     return {
       id,
       label,
@@ -159,8 +187,8 @@ export function resolveRange(id: RangeId, now: Date): ResolvedRange {
       currentKeys,
       previousKeys,
       labels: currentKeys.map(dayLabel),
-      start: new Date(`${previousKeys[0]}T00:00:00Z`),
-      currentStart: new Date(`${currentKeys[0]}T00:00:00Z`),
+      start: dayKeyStart(previousKeys[0]),
+      currentStart: dayKeyStart(currentKeys[0]),
       rangeLabel: `${dayLabel(currentKeys[0])} – ${dayLabel(currentKeys[n - 1])}`,
       previousLabel: `${dayLabel(previousKeys[0])} – ${dayLabel(previousKeys[n - 1])}`,
     };
@@ -169,20 +197,20 @@ export function resolveRange(id: RangeId, now: Date): ResolvedRange {
   // Month-bucketed ranges. "This year"/"Last year" are calendar-aligned; the
   // rolling ones end on the current month.
   let months: number;
-  let endMonth: Date;
+  let endMonth: string;
   if (id === "ytd") {
-    months = now.getUTCMonth() + 1;
-    endMonth = addMonths(now, 0);
+    months = wall.month;
+    endMonth = storeMonthKey(now);
   } else if (id === "lastyear") {
     months = 12;
-    endMonth = new Date(Date.UTC(now.getUTCFullYear() - 1, 11, 1));
+    endMonth = `${wall.year - 1}-12`;
   } else {
     months = id === "6m" ? 6 : 12;
-    endMonth = addMonths(now, 0);
+    endMonth = storeMonthKey(now);
   }
 
   const currentKeys = monthKeysEndingAt(endMonth, months);
-  const previousKeys = monthKeysEndingAt(addMonths(endMonth, -months), months);
+  const previousKeys = monthKeysEndingAt(addMonthsToKey(endMonth, -months), months);
   return {
     id,
     label,
@@ -190,8 +218,8 @@ export function resolveRange(id: RangeId, now: Date): ResolvedRange {
     currentKeys,
     previousKeys,
     labels: currentKeys.map(monthLabel),
-    start: new Date(`${previousKeys[0]}-01T00:00:00Z`),
-    currentStart: new Date(`${currentKeys[0]}-01T00:00:00Z`),
+    start: monthKeyStart(previousKeys[0]),
+    currentStart: monthKeyStart(currentKeys[0]),
     rangeLabel: `${monthLabel(currentKeys[0])} – ${monthLabel(currentKeys[months - 1])}`,
     previousLabel: `${monthLabel(previousKeys[0])} – ${monthLabel(previousKeys[months - 1])}`,
   };

@@ -8,6 +8,7 @@ import { formatPrice } from "@/lib/format";
 import { PrintButton } from "@/components/admin/PrintButton";
 
 import { variantChoices } from "@/lib/order-items";
+import { formatStoreDate } from "@/lib/time";
 
 export const dynamic = "force-dynamic";
 
@@ -60,7 +61,7 @@ export default async function PackingSlipPage({
   const showPrices = !isGift;
   const cents = (n: number) => formatPrice(n / 100);
 
-  const orderDate = order.createdAt.toLocaleDateString("en-US", {
+  const orderDate = formatStoreDate(order.createdAt, {
     month: "long",
     day: "numeric",
     year: "numeric",

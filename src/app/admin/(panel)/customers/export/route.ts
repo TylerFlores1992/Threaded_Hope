@@ -1,5 +1,6 @@
 import { isDbConfigured } from "@/lib/db";
 import { getCustomers } from "@/lib/customers";
+import { storeDayKey } from "@/lib/time";
 
 export const dynamic = "force-dynamic";
 
@@ -33,8 +34,8 @@ export async function GET() {
       c.location ?? "",
       c.orderCount,
       (c.totalSpentCents / 100).toFixed(2),
-      c.firstOrderAt?.toISOString().slice(0, 10) ?? "",
-      c.lastOrderAt?.toISOString().slice(0, 10) ?? "",
+      c.firstOrderAt ? storeDayKey(c.firstOrderAt) : "",
+      c.lastOrderAt ? storeDayKey(c.lastOrderAt) : "",
       c.subscribed ? "subscribed" : "not subscribed",
     ]
       .map(cell)
@@ -42,7 +43,7 @@ export async function GET() {
   );
 
   const csv = [headers.join(","), ...rows].join("\r\n");
-  const today = new Date().toISOString().slice(0, 10);
+  const today = storeDayKey(new Date());
 
   return new Response(csv, {
     headers: {
