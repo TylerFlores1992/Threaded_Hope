@@ -450,10 +450,13 @@ seed + fallback — see below.
   Stripe session `metadata`) hide every price, and when a `giftMessage` was left
   it prints on its own page-break sheet as a decorative card to tuck in the
   parcel, signed `— from <giftFrom>` when the buyer filled the checkout "From"
-  box (either field alone is enough to print the card). **Local-pickup orders** (`Order.pickup`, detected in the webhook from
-  the chosen Stripe shipping option's display name) likewise hide all prices and
-  render as a "Pickup Slip" with a pickup note instead of a ship-to address, so
-  the slip handed to the customer at pickup carries no pricing.
+  box (either field alone is enough to print the card). A gift is the **only**
+  slip without prices. **Local-pickup orders** (`Order.pickup`, detected in the
+  webhook from the chosen Stripe shipping option's display name) render as a
+  "Pickup Slip" with a pickup note instead of a ship-to address, but keep the
+  full breakdown — the customer paid, and the slip handed over at the door is
+  their receipt. Pickup slips hid prices until Dec 2026; don't reinstate that
+  without asking — the shop wants the receipt.
 - **Editable photos are consolidated** in the admin **"Photos"** tab
   (`/admin/home`, still that route). `HOME_IMAGE_SLOTS` drives both the uploader
   and the cached reader (`getHomeImages`), and each slot declares a `group` so

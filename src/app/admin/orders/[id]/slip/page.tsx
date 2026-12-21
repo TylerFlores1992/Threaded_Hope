@@ -51,11 +51,13 @@ export default async function PackingSlipPage({
   const shipName = shipping?.name ?? order.customerName ?? order.email ?? "—";
   const itemCount = items.reduce((n, it) => n + (it.quantity ?? 1), 0);
 
-  // Gift and local-pickup orders hide every price (the slip goes to the
-  // customer). Otherwise the slip shows a full receipt breakdown.
+  // A gift order is the only slip that hides prices — it's tucked into the
+  // parcel for someone who didn't pay for it. Everything else, local pickup
+  // included, prints the full receipt breakdown: the customer paid and a
+  // pickup is handed over in person, where a receipt is what's wanted.
   const isGift = order.isGift;
   const isPickup = order.pickup;
-  const showPrices = !isGift && !isPickup;
+  const showPrices = !isGift;
   const cents = (n: number) => formatPrice(n / 100);
 
   const orderDate = order.createdAt.toLocaleDateString("en-US", {
@@ -262,9 +264,7 @@ export default async function PackingSlipPage({
           </div>
         ) : (
           <p className="mt-4 rounded-lg bg-sand px-3 py-2 text-xs text-ink-soft">
-            {isGift
-              ? "🎁 Gift order — prices are intentionally left off this slip."
-              : "🏠 Local pickup — prices are intentionally left off this slip."}
+            🎁 Gift order — prices are intentionally left off this slip.
           </p>
         )}
 
