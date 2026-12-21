@@ -26,10 +26,12 @@ export default function BlogIndexPage() {
               className="border-b border-border pb-8 last:border-0"
             >
               <p className="text-xs uppercase tracking-wide text-ink-soft">
+                {/* A bare YYYY-MM-DD — read back in UTC, as written. */}
                 {new Date(post.date).toLocaleDateString("en-US", {
                   month: "long",
                   day: "numeric",
                   year: "numeric",
+                  timeZone: "UTC",
                 })}
               </p>
               <h2 className="mt-1 font-serif text-2xl text-ink">

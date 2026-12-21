@@ -8,6 +8,7 @@ import { AwaitingPayment } from "@/components/admin/AwaitingPayment";
 import { isFullyRefunded, isStripeBackedOrder } from "@/lib/order-refunds";
 import { variantChoices } from "@/lib/order-items";
 import { placeholderImage } from "@/lib/placeholder";
+import { formatStoreDate } from "@/lib/time";
 
 export const dynamic = "force-dynamic";
 
@@ -91,7 +92,7 @@ export default async function OrderDetailPage({
   const ship = (order.shipping ?? null) as Shipping | null;
   const addr = ship?.address ?? null;
   const cents = (n: number) => formatPrice(n / 100);
-  const date = order.createdAt.toLocaleString("en-US", {
+  const date = formatStoreDate(order.createdAt, {
     dateStyle: "long",
     timeStyle: "short",
   });

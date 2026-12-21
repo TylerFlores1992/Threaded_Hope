@@ -142,6 +142,7 @@ src/
                                  site-text (+ -fields), theme (+ theme-config),
                                  customers (derived from orders + subscribers),
                                  date-range (dashboard ranges/bucketing),
+                                 time (STORE_TIME_ZONE + every date format/bucket),
                                  order-refunds, collection-sort,
                                  shopify (Admin API), shopify-csv (order export parser)
 prisma/
@@ -977,17 +978,33 @@ seed + fallback — see below.
   `useState` initialiser and carries this bug.** The
   low-stock *filter option* was removed; the dashboard's old "Low stock" stat is
   now **"To ship"** (count of `fulfillmentStatus = "unfulfilled"` orders).
+- **The shop's clock.** Vercel's servers run on UTC, so anything formatted with
+  a bare `toLocaleString()` printed UTC: an order placed at 5pm Pacific was dated
+  the next day, and the dashboard's "Today" started at 4pm the afternoon before.
+  `lib/time.ts` holds `STORE_TIME_ZONE = "America/Los_Angeles"` and everything
+  that reads it — `formatStoreDate` for display, `storeDayKey` / `storeHourKey` /
+  `storeMonthKey` for reporting buckets and CSV date columns, and
+  `storeWallClockToInstant` for the query bounds those buckets need.
+  **Use them; don't call `toLocaleString` with no `timeZone`.** Three things to
+  know: the zone is a *name*, not a fixed −8, so it follows daylight saving (PST
+  in winter, PDT in summer) — a fixed offset reads an hour early for two thirds
+  of the year; bucket keys are stepped as calendar strings (`addDaysToKey`), not
+  by subtracting 86,400,000ms, because the two days a year the clocks move aren't
+  24 hours long; and the blog's `post.date` is a bare `YYYY-MM-DD` with no zone
+  of its own, so it is deliberately rendered **in UTC** — pushing a civil date
+  into Pacific is what would show the day before. Nothing is stored in local
+  time: the database keeps UTC instants, and only the reading end converts.
+
 - **Dashboard analytics.** `MetricsCard` (client) draws a hand-rolled
   cardinal-spline SVG chart with a selectable metric (sales, orders, sessions,
   conversion rate) and a same-length previous-period comparison, over a range
   picked in `RangePicker` — today / 7d / 30d / 90d / 6m / 12m / YTD / last year
-  (`lib/date-range.ts` resolves the range and buckets by hour, day or month,
-  UTC-safe). **Today is bucketed hourly** — a single day bucket would plot one
+  (`lib/date-range.ts` resolves the range and buckets by hour, day or month).
+  **Today is bucketed hourly** — a single day bucket would plot one
   point — and runs midnight → the hour in progress, compared against the *same*
   hours yesterday rather than yesterday's whole day, so a 9am check-in isn't
-  measured against a full 24 hours and always shown down. Note every range's day
-  boundary is **UTC**, not shop-local; nothing records a shop timezone yet, which
-  shows up most on Today (it rolls over at 5pm Pacific).
+  measured against a full 24 hours and always shown down. Every boundary is a
+  **shop-local** calendar boundary (`lib/time.ts`) — see "The shop's clock".
   Alongside it: four stat tiles and a **best-sellers** list (units sold over the
   selected range) from order item snapshots. **Revenue is net of refunds** everywhere — the
   all-time tile and every chart bucket subtract `refundedCents`, booked against

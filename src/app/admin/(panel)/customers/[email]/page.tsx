@@ -2,6 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { getCustomer } from "@/lib/customers";
 import { formatPrice } from "@/lib/format";
+import { formatStoreDate } from "@/lib/time";
 
 export const dynamic = "force-dynamic";
 
@@ -31,7 +32,7 @@ function Row({
 }
 
 const shortDate = (d: Date) =>
-  d.toLocaleDateString("en-US", {
+  formatStoreDate(d, {
     month: "short",
     day: "numeric",
     year: "numeric",

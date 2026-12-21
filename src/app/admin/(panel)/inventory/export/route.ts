@@ -1,6 +1,7 @@
 import { prisma, isDbConfigured } from "@/lib/db";
 import { sizeAxisOf, optionAxesOf } from "@/lib/stock";
 import type { Variant } from "@/data/products";
+import { storeDayKey } from "@/lib/time";
 
 export const dynamic = "force-dynamic";
 
@@ -60,7 +61,7 @@ export async function GET() {
   }
 
   const csv = [headers.join(","), ...lines].join("\r\n");
-  const today = new Date().toISOString().slice(0, 10);
+  const today = storeDayKey(new Date());
 
   return new Response(csv, {
     headers: {
