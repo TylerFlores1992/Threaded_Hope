@@ -172,7 +172,7 @@ export default async function OrderDetailPage({
           href={`/admin/orders/${order.id}/slip`}
           className="rounded-lg border border-border bg-white px-3 py-2 text-sm font-medium text-ink-soft hover:bg-sand"
         >
-          {order.isGift || order.pickup ? "Print slip (no prices)" : "Print packing slip"}
+          {order.isGift ? "Print slip (no prices)" : "Print packing slip"}
         </Link>
         {!order.pickup && (
           <Link
