@@ -3,8 +3,8 @@
 import Link from "next/link";
 import { useState } from "react";
 import { useCart } from "@/lib/cart-context";
+import { useCartPricing } from "@/lib/use-cart-pricing";
 import { formatPrice } from "@/lib/format";
-import { store } from "@/data/store";
 import { ProductImage } from "@/components/ProductImage";
 
 /*
@@ -15,21 +15,26 @@ import { ProductImage } from "@/components/ProductImage";
  * shopper returns to /checkout/success. See README for key setup.
  */
 export default function CheckoutPage() {
-  const { items, subtotal } = useCart();
+  const { items, subtotal, count } = useCart();
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [isGift, setIsGift] = useState(false);
   const [giftMessage, setGiftMessage] = useState("");
   const [giftFrom, setGiftFrom] = useState("");
 
-  const shippingCost =
-    subtotal >= store.shipping.freeThreshold ? 0 : store.shipping.flatRate;
+  const {
+    discount,
+    discountLabel,
+    discountedSubtotal,
+    shipping: shippingCost,
+  } = useCartPricing(subtotal, count);
   // Optional flat sales-tax line (matches the flat Stripe tax rate). Set
   // NEXT_PUBLIC_SALES_TAX_RATE to the percent (e.g. "7.25") to show it; leave
   // unset when using automatic Stripe Tax (varies by address) or no tax.
+  // Tax follows the discounted goods total, the figure Stripe taxes.
   const taxRate = Number(process.env.NEXT_PUBLIC_SALES_TAX_RATE) || 0;
-  const taxCost = taxRate > 0 ? (subtotal * taxRate) / 100 : 0;
-  const total = subtotal + shippingCost + taxCost;
+  const taxCost = taxRate > 0 ? (discountedSubtotal * taxRate) / 100 : 0;
+  const total = discountedSubtotal + shippingCost + taxCost;
 
   const payWithStripe = async () => {
     setLoading(true);
@@ -121,6 +126,12 @@ export default function CheckoutPage() {
               <dt className="text-ink-soft">Subtotal</dt>
               <dd>{formatPrice(subtotal)}</dd>
             </div>
+            {discount > 0 && (
+              <div className="flex justify-between text-sage-deep">
+                <dt>{discountLabel ?? "Discount"}</dt>
+                <dd>−{formatPrice(discount)}</dd>
+              </div>
+            )}
             <div className="flex justify-between">
               <dt className="text-ink-soft">Shipping</dt>
               <dd>{shippingCost === 0 ? "Free" : formatPrice(shippingCost)}</dd>
