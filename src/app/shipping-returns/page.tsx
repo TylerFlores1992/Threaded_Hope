@@ -23,8 +23,8 @@ export default function ShippingReturnsPage() {
               <strong>${store.shipping.flatRate.toFixed(2)}</strong> on all US orders.
             </li>
             <li>
-              <strong>Free shipping</strong> on orders over $
-              {store.shipping.freeThreshold}.
+              <strong>Free shipping</strong> on orders of $
+              {store.shipping.freeThreshold} or more.
             </li>
             <li>In-stock items ship within 2–4 business days.</li>
             <li>Made-to-order pieces may take 1–2 weeks; we&apos;ll keep you posted.</li>

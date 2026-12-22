@@ -176,7 +176,8 @@ seed + fallback — see below.
 - `store.ts` — brand name, tagline, **Scripture line**, contact, socials,
   shipping thresholds (`freeThreshold`, `flatRate` — the single source for the
   rate, read by the cart, the checkout summary, the Stripe session, the
-  shipping-returns copy and manually recorded orders), and the `shipFrom` return
+  product page's perks list, the shipping-returns copy and manually recorded
+  orders; the threshold is `>=`, so a cart exactly on it ships free), and the `shipFrom` return
   address used as the label sender (name/street/city/state/zip/phone/email — edit
   before buying live labels; USPS requires both phone + email). Packaging weights
   are now presets in the DB (`lib/packaging.ts`), not in `store.ts`.
