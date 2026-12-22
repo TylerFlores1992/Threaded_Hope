@@ -45,7 +45,7 @@ export const store = {
   },
 
   shipping: {
-    freeThreshold: 50, // free shipping over this US$ amount
+    freeThreshold: 60, // free shipping at this US$ subtotal or above
     flatRate: 4.5,
   },
 
