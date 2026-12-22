@@ -342,8 +342,9 @@ since defaults reproduce the original design and nothing is public until saved.
 > the cart, the checkout summary, what Stripe charges, the product page's perks
 > list, the Shipping & Returns page and manually recorded orders — there's no
 > second place to change. A cart landing exactly on the threshold ships free,
-> and the threshold is read **before** any automatic discount, so a $65 cart
-> with 10% off still ships free at $58.50.
+> and the threshold is measured **after** any automatic discount, on what the
+> customer actually pays for the goods: a $65 cart with 10% off comes to $58.50
+> and is charged shipping.
 
 - **Gifts** (`/admin/gifts`) — the rows of products down the gift guide. Add as
   many as you like, remove any, reorder with the arrows. Each row has its own

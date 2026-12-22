@@ -4,7 +4,11 @@ import { getStripe } from "@/lib/stripe";
 import { getProductBySlug } from "@/lib/catalog";
 import { resolveUnitPrice } from "@/lib/pricing";
 import { isAvailable, sizeAxisOf, optionAxesOf } from "@/lib/stock";
-import { getActiveDiscountRules, pickBestRule } from "@/lib/discounts";
+import {
+  getActiveDiscountRules,
+  pickBestRule,
+  ruleDiscountCents,
+} from "@/lib/discounts";
 import { store } from "@/data/store";
 
 export const runtime = "nodejs";
@@ -164,7 +168,6 @@ export async function POST(req: Request) {
     );
   }
 
-  const freeShipping = subtotal >= store.shipping.freeThreshold;
   const origin =
     req.headers.get("origin") ??
     process.env.NEXT_PUBLIC_BASE_URL ??
@@ -173,11 +176,17 @@ export async function POST(req: Request) {
   // Automatic cart discounts (buy-N / spend thresholds). Stripe allows only one
   // discount per session, so when an auto rule applies we use it and turn off
   // the manual promo-code box; otherwise customers can type a code.
+  //
+  // This runs *before* the free-shipping decision below, because the threshold
+  // is measured against what the customer actually pays for the goods: a cart
+  // that only clears the bar before a discount hasn't cleared it.
+  const subtotalCents = Math.round(subtotal * 100);
   let discounts: Stripe.Checkout.SessionCreateParams.Discount[] | undefined;
+  let discountCents = 0;
   try {
     const rule = pickBestRule(await getActiveDiscountRules(), {
       totalQty,
-      subtotalCents: Math.round(subtotal * 100),
+      subtotalCents,
     });
     if (rule) {
       const coupon = await stripe.coupons.create(
@@ -191,10 +200,18 @@ export async function POST(req: Request) {
             },
       );
       discounts = [{ coupon: coupon.id }];
+      discountCents = ruleDiscountCents(rule, { totalQty, subtotalCents });
     }
   } catch (err) {
+    // A rule that couldn't be read or priced takes nothing off, so the
+    // threshold is judged on the full subtotal — the same figure the customer
+    // is about to be charged.
     console.error("Auto-discount error (continuing without it):", err);
   }
+
+  // Free shipping is earned on the discounted goods total, not the list price.
+  const freeShipping =
+    subtotalCents - discountCents >= store.shipping.freeThreshold * 100;
 
   try {
     const session = await stripe.checkout.sessions.create({

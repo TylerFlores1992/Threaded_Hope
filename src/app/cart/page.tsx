@@ -2,19 +2,17 @@
 
 import Link from "next/link";
 import { useCart } from "@/lib/cart-context";
+import { useCartPricing } from "@/lib/use-cart-pricing";
 import { formatPrice } from "@/lib/format";
-import { store } from "@/data/store";
 import { ProductImage } from "@/components/ProductImage";
 import { QtyStepper } from "@/components/CartDrawer";
 
 export default function CartPage() {
-  const { items, subtotal, setQty, remove } = useCart();
-
-  const shipping =
-    subtotal === 0 || subtotal >= store.shipping.freeThreshold
-      ? 0
-      : store.shipping.flatRate;
-  const total = subtotal + shipping;
+  const { items, subtotal, count, setQty, remove } = useCart();
+  const { discount, discountLabel, shipping, total } = useCartPricing(
+    subtotal,
+    count,
+  );
 
   return (
     <div className="mx-auto max-w-5xl px-4 py-10">
@@ -86,6 +84,12 @@ export default function CartPage() {
                 <dt className="text-ink-soft">Subtotal</dt>
                 <dd>{formatPrice(subtotal)}</dd>
               </div>
+              {discount > 0 && (
+                <div className="flex justify-between text-sage-deep">
+                  <dt>{discountLabel ?? "Discount"}</dt>
+                  <dd>−{formatPrice(discount)}</dd>
+                </div>
+              )}
               <div className="flex justify-between">
                 <dt className="text-ink-soft">Shipping</dt>
                 <dd>{shipping === 0 ? "Free" : formatPrice(shipping)}</dd>

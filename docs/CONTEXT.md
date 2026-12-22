@@ -177,7 +177,8 @@ seed + fallback — see below.
   shipping thresholds (`freeThreshold`, `flatRate` — the single source for the
   rate, read by the cart, the checkout summary, the Stripe session, the
   product page's perks list, the shipping-returns copy and manually recorded
-  orders; the threshold is `>=`, so a cart exactly on it ships free), and the `shipFrom` return
+  orders; the threshold is `>=` on the **post-discount** goods total, so a cart
+  landing exactly on it ships free and one discounted below it does not), and the `shipFrom` return
   address used as the label sender (name/street/city/state/zip/phone/email — edit
   before buying live labels; USPS requires both phone + email). Packaging weights
   are now presets in the DB (`lib/packaging.ts`), not in `store.ts`.
@@ -995,6 +996,20 @@ seed + fallback — see below.
   of its own, so it is deliberately rendered **in UTC** — pushing a civil date
   into Pacific is what would show the day before. Nothing is stored in local
   time: the database keeps UTC instants, and only the reading end converts.
+
+- **One answer for what a cart costs.** Free shipping is earned on the
+  **discounted** goods total, not the list price: a $65 cart with a 10%-off rule
+  comes to $58.50 and pays shipping. `api/checkout` is the authority — it prices
+  the discount first, then tests the threshold — and `lib/use-cart-pricing.ts`
+  (client) mirrors that one test for the cart, the drawer and the checkout
+  summary, which each used to work shipping out from the list-price subtotal
+  while Stripe charged against the discounted one; the drawer would promise free
+  shipping that checkout then billed for. The hook fetches the active rules from
+  `api/discounts` (public: every shopper sees them applied at checkout anyway)
+  and, until they land or if the fetch fails, prices the cart with **no**
+  discount — the safe way to be wrong, since nobody is promised free shipping
+  they won't get. The storefront had shown no discount at all before this; it
+  now shows the rule's own label as a line in all three summaries.
 
 - **Dashboard analytics.** `MetricsCard` (client) draws a hand-rolled
   cardinal-spline SVG chart with a selectable metric (sales, orders, sessions,

@@ -3,8 +3,8 @@
 import Link from "next/link";
 import { useEffect, useRef } from "react";
 import { useCart } from "@/lib/cart-context";
+import { useCartPricing } from "@/lib/use-cart-pricing";
 import { formatPrice } from "@/lib/format";
-import { store } from "@/data/store";
 import { ProductImage } from "./ProductImage";
 
 export function CartDrawer() {
@@ -38,7 +38,12 @@ export function CartDrawer() {
     };
   }, [isOpen, closeCart]);
 
-  const remaining = store.shipping.freeThreshold - subtotal;
+  // Measured on the discounted total, the same test `api/checkout` applies —
+  // otherwise the drawer promises free shipping that Stripe then charges for.
+  const { discount, discountLabel, remainingToFreeShipping } = useCartPricing(
+    subtotal,
+    count,
+  );
 
   return (
     // `inert` while closed does what aria-hidden alone can't: it also takes the
@@ -138,9 +143,10 @@ export function CartDrawer() {
             </ul>
 
             <div className="border-t border-border p-5">
-              {remaining > 0 ? (
+              {remainingToFreeShipping != null ? (
                 <p className="mb-3 text-center text-xs text-ink-soft">
-                  You&apos;re {formatPrice(remaining)} away from free shipping!
+                  You&apos;re {formatPrice(remainingToFreeShipping)} away from
+                  free shipping!
                 </p>
               ) : (
                 <p className="mb-3 text-center text-xs font-medium text-sage-deep">
@@ -151,6 +157,12 @@ export function CartDrawer() {
                 <span>Subtotal</span>
                 <span>{formatPrice(subtotal)}</span>
               </div>
+              {discount > 0 && (
+                <div className="mt-1 flex justify-between text-xs text-sage-deep">
+                  <span>{discountLabel ?? "Discount"}</span>
+                  <span>−{formatPrice(discount)}</span>
+                </div>
+              )}
               <p className="mt-1 text-xs text-ink-soft">
                 Shipping &amp; taxes calculated at checkout.
               </p>
